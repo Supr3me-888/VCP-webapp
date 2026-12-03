@@ -19,6 +19,24 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+st.markdown("""
+<style>
+@media (max-width: 768px) {
+    .block-container { padding: 1rem 0.6rem 2rem 0.6rem !important; }
+    h1 { font-size: 1.35rem !important; }
+    h2, h3 { font-size: 1.1rem !important; }
+    [data-testid="stMetricValue"] { font-size: 1.15rem !important; }
+    [data-testid="stMetricDelta"] { font-size: 0.78rem !important; }
+    [data-testid="stMetric"] {
+        background: #161f33;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid #1e293b;
+    }
+}
+</style>
+""", unsafe_allow_html=True)
+
 HKT = datetime.timezone(datetime.timedelta(hours=8))
 
 # ===================== 1. 股票池 =====================
@@ -595,11 +613,13 @@ if not results:
     st.stop()
 
 # 篩選列
-fcol1, fcol2 = st.columns([2, 2])
+fcol1, fcol2, fcol3 = st.columns([2, 2, 1.5])
 with fcol1:
     mkt_filter = st.radio("市場篩選", ["全部", "HK", "US"], horizontal=True)
 with fcol2:
-    only_vcp = st.checkbox("只顯示精選 VCP / 窄幅手柄 + VDU", value=False)
+    only_vcp = st.checkbox("只顯示精選 VCP / 窄幅手柄", value=False)
+with fcol3:
+    mobile_mode = st.toggle("📱 手機精簡模式", value=False)
 
 filtered = [
     r for r in results
@@ -626,87 +646,105 @@ summary_df = pd.DataFrame([{
     "形態狀態": s["statusLabel"]
 } for s in filtered])
 
-st.subheader("📋 掃描總結矩陣 (Summary Matrix)")
-st.dataframe(summary_df, use_container_width=True, hide_index=True)
+# 1. 總結矩陣表格（手機模式自動只顯示最關鍵 5 欄）
+st.subheader("📋 掃描總結矩陣")
+if mobile_mode:
+    mobile_cols = ["代號", "最新收市", "RS", "Pivot買點", "形態狀態"]
+    st.dataframe(summary_df[mobile_cols], use_container_width=True, hide_index=True, height=220)
+else:
+    st.dataframe(summary_df, use_container_width=True, hide_index=True)
 
-# 揀選股票檢視詳細圖表與財報
+# 2. 揀選股票
 st.divider()
 sym_options = [f"{s['symbol']} ({s['market']} | RS:{s['rs']} | {s['statusLabel']})" for s in filtered]
-selected_label = st.selectbox("🔍 選擇股票檢視真實 K 線圖、公司背景、ER 業績及三大財務報表：", sym_options)
-sel_idx = sym_options.index(selected_label)
-stock = filtered[sel_idx]
+selected_label = st.selectbox("🔍 選擇股票：", sym_options)
+stock = filtered[sym_options.index(selected_label)]
 
-with st.spinner(f"正在從 Yahoo Finance 載入 {stock['symbol']} 公司基本面、ER 及三大財報..."):
+with st.spinner(f"載入 {stock['symbol']} 數據中..."):
     details = fetch_stock_details(stock["symbol"], stock["currency"])
 
-# 關鍵指標卡片
+# 3. 關鍵指標卡片（手機用 2 欄 x 3 行，電腦用 6 欄）
 c = stock["currency"]
-m1, m2, m3, m4, m5, m6 = st.columns(6)
-m1.metric("最新收市價", f"{c}{stock['close']:.2f}", f"YTD +{stock['ytdPct']}%")
-m2.metric("總市值", details["marketCap"])
-m3.metric("RS 評分", f"{stock['rs']} / 99", f"距52W高 -{stock['pctFromHigh']}%")
-m4.metric("VCP 收縮", f"{stock['t1']}→{stock['t2']}→{stock['t3']}%")
-m5.metric("Pivot 買點", f"{c}{stock['pivot']:.2f}", f"上限 {c}{stock['maxBuy']:.2f}")
-m6.metric("SEPA 止蝕", f"{c}{stock['stopLoss']:.2f}", f"風險 {stock['riskPct']}%", delta_color="inverse")
+metrics_data = [
+    ("最新收市價", f"{c}{stock['close']:.2f}", f"YTD +{stock['ytdPct']}%", "normal"),
+    ("總市值", details["marketCap"], f"RS {stock['rs']}/99", "normal"),
+    ("VCP 收縮", f"{stock['t1']}→{stock['t2']}→{stock['t3']}%", f"距高 -{stock['pctFromHigh']}%", "normal"),
+    ("Pivot 買點", f"{c}{stock['pivot']:.2f}", f"上限 {c}{stock['maxBuy']:.2f}", "normal"),
+    ("SEPA 止蝕", f"{c}{stock['stopLoss']:.2f}", f"風險 {stock['riskPct']}%", "inverse"),
+    ("2R 目標", f"{c}{stock['target2R']:.2f}", f"20D均額 {stock['turnoverM']}M", "normal"),
+]
 
-# 手機友善時間選擇列 + 防誤觸開關
-c_tf, c_lock = st.columns([3, 1.5])
-with c_tf:
+if mobile_mode:
+    for row_i in range(0, 6, 2):
+        mc1, mc2 = st.columns(2)
+        for col_obj, item in zip((mc1, mc2), metrics_data[row_i:row_i + 2]):
+            col_obj.metric(item[0], item[1], item[2], delta_color=item[3])
+else:
+    cols = st.columns(6)
+    for col_obj, item in zip(cols, metrics_data):
+        col_obj.metric(item[0], item[1], item[2], delta_color=item[3])
+
+# 4. 用主分頁分隔 K 線、基本面、財報（手機唔使狂碌）
+main_tab1, main_tab2, main_tab3 = st.tabs(["📈 K 線圖", "🏢 背景 & ER", "📑 三大財報"])
+
+with main_tab1:
     tf_map = {"1M": 22, "3M": 65, "6M": 126, "1Y": 252}
-    tf_choice = st.radio("📅 圖表週期（自動縮放 Y 軸）", list(tf_map.keys()), index=1, horizontal=True)
-with c_lock:
-    lock_touch = st.checkbox("🔒 鎖定圖表（方便上下碌網頁）", value=False)
+    if mobile_mode:
+        tf_choice = st.radio("週期", list(tf_map.keys()), index=1, horizontal=True, label_visibility="collapsed")
+        lock_touch = st.checkbox("🔒 鎖定圖表防誤觸", value=True)
+        chart_h = 380
+        show_bar = False
+    else:
+        c_tf, c_lock = st.columns([3, 1.5])
+        with c_tf:
+            tf_choice = st.radio("📅 圖表週期", list(tf_map.keys()), index=1, horizontal=True)
+        with c_lock:
+            lock_touch = st.checkbox("🔒 鎖定圖表", value=False)
+        chart_h = 520
+        show_bar = True
 
-plotly_cfg = {
-    "scrollZoom": True,
-    "displayModeBar": True,
-    "modeBarButtonsToRemove": ["lasso2d", "select2d", "zoomIn2d", "zoomOut2d", "autoScale2d"]
-}
-st.plotly_chart(
-    plot_vcp_candlestick(stock, details["name"], days_to_show=tf_map[tf_choice], lock_touch=lock_touch),
-    use_container_width=True,
-    config=plotly_cfg
-)
+    fig = plot_vcp_candlestick(stock, details["name"], days_to_show=tf_map[tf_choice], lock_touch=lock_touch)
+    fig.update_layout(height=chart_h)
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={"scrollZoom": not mobile_mode, "displayModeBar": show_bar}
+    )
 
-# 公司背景 + 最近 ER
-col_bg, col_er = st.columns([1.25, 1])
-with col_bg:
-    st.subheader("🏢 公司背景與估值基本面")
+with main_tab2:
     st.markdown(
-        f"**板塊 / 行業**：{details['sector']} / {details['industry']}  \n"
-        f"**市盈率 (TTM / Forward)**：{details['trailingPE']} / {details['forwardPE']} ｜ "
+        f"**{details['name']}**（{details['sector']} / {details['industry']}）  \n"
+        f"**P/E (TTM/Fwd)**：{details['trailingPE']} / {details['forwardPE']} ｜ "
         f"**營收增長**：{details['revGrowth']} ｜ **盈利增長**：{details['epsGrowth']} ｜ **淨利率**：{details['profitMargin']}"
     )
-    st.write(details["summary"])
-
-with col_er:
-    st.subheader("🗓️ 最近 4 次業績表現 (Recent ER)")
+    st.caption(details["summary"])
+    st.markdown("**🗓️ 最近 4 次業績表現 (Recent ER)**")
     if not details["er_df"].empty:
         st.dataframe(details["er_df"], use_container_width=True, hide_index=True)
     else:
-        st.info(f"Yahoo Finance 暫未收錄 {stock['symbol']} 的 EPS 預期對比紀錄，可直接查看下方季度財報。")
+        st.info("Yahoo Finance 暫未收錄 EPS 預期對比，請轉去「📑 三大財報」查看。")
 
-# 三大財務報表
-st.subheader(f"📑 財務報表數據 (結算貨幣：{details['finCurrency']})")
-freq_choice = st.radio("報表週期", ["年度 (Annual)", "季度 (Quarterly)"], horizontal=True)
-freq_key = "annual" if "Annual" in freq_choice else "quarterly"
+with main_tab3:
+    st.caption(f"結算貨幣：{details['finCurrency']}")
+    freq_choice = st.radio("報表週期", ["年度 (Annual)", "季度 (Quarterly)"], horizontal=True, label_visibility="collapsed")
+    freq_key = "annual" if "Annual" in freq_choice else "quarterly"
 
-tab_inc, tab_bs, tab_cf = st.tabs(["損益表 (Income Statement)", "資產負債表 (Balance Sheet)", "現金流量表 (Cash Flow)"])
-with tab_inc:
-    df_show = details[freq_key]["income"]
-    if not df_show.empty:
-        st.dataframe(df_show, use_container_width=True)
-    else:
-        st.info("暫無損益表數據。")
-with tab_bs:
-    df_show = details[freq_key]["balance"]
-    if not df_show.empty:
-        st.dataframe(df_show, use_container_width=True)
-    else:
-        st.info("暫無資產負債表數據。")
-with tab_cf:
-    df_show = details[freq_key]["cashflow"]
-    if not df_show.empty:
-        st.dataframe(df_show, use_container_width=True)
-    else:
-        st.info("暫無現金流量表數據。")
+    tab_inc, tab_bs, tab_cf = st.tabs(["損益表", "資產負債表", "現金流量表"])
+    with tab_inc:
+        df_show = details[freq_key]["income"]
+        if not df_show.empty:
+            st.dataframe(df_show, use_container_width=True)
+        else:
+            st.info("暫無損益表數據。")
+    with tab_bs:
+        df_show = details[freq_key]["balance"]
+        if not df_show.empty:
+            st.dataframe(df_show, use_container_width=True)
+        else:
+            st.info("暫無資產負債表數據。")
+    with tab_cf:
+        df_show = details[freq_key]["cashflow"]
+        if not df_show.empty:
+            st.dataframe(df_show, use_container_width=True)
+        else:
+            st.info("暫無現金流量表數據。")
