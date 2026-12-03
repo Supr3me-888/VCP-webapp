@@ -694,10 +694,19 @@ freq_key = "annual" if "Annual" in freq_choice else "quarterly"
 tab_inc, tab_bs, tab_cf = st.tabs(["損益表 (Income Statement)", "資產負債表 (Balance Sheet)", "現金流量表 (Cash Flow)"])
 with tab_inc:
     df_show = details[freq_key]["income"]
-    st.dataframe(df_show, use_container_width=True) if not df_show.empty else st.info("暫無損益表數據。")
+    if not df_show.empty:
+        st.dataframe(df_show, use_container_width=True)
+    else:
+        st.info("暫無損益表數據。")
 with tab_bs:
     df_show = details[freq_key]["balance"]
-    st.dataframe(df_show, use_container_width=True) if not df_show.empty else st.info("暫無資產負債表數據。")
+    if not df_show.empty:
+        st.dataframe(df_show, use_container_width=True)
+    else:
+        st.info("暫無資產負債表數據。")
 with tab_cf:
     df_show = details[freq_key]["cashflow"]
-    st.dataframe(df_show, use_container_width=True) if not df_show.empty else st.info("暫無現金流量表數據。")
+    if not df_show.empty:
+        st.dataframe(df_show, use_container_width=True)
+    else:
+        st.info("暫無現金流量表數據。")
