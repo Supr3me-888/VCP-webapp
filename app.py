@@ -454,10 +454,16 @@ def fetch_stock_details(symbol, market_currency):
     return details
 
 
-# ===================== 5. Plotly 真實 K 線繪圖 =====================
-def plot_vcp_candlestick(stock, company_name):
-    df = stock["df"]
+# ===================== 5. Plotly 真實 K 線繪圖 (iPhone 手機優化版) =====================
+def plot_vcp_candlestick(stock, company_name, days_to_show=252, lock_touch=False):
+    df_full = stock["df"]
+    df = df_full.tail(days_to_show)
     cur = stock["currency"]
+
+    # 自動計算當前時間範圍嘅 Y 軸上下限（避免 K 線壓扁）
+    y_min = min(float(df["Low"].min()), stock["stopLoss"])
+    y_max = max(float(df["High"].max()), stock["maxBuy"])
+    y_pad = (y_max - y_min) * 0.08 if y_max > y_min else 1.0
 
     fig = make_subplots(
         rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.04,
@@ -471,9 +477,9 @@ def plot_vcp_candlestick(stock, company_name):
         name="OHLC"
     ), row=1, col=1)
 
-    fig.add_trace(go.Scatter(x=df.index, y=df["SMA50"], line=dict(color="#38bdf8", width=1.6), name="50D SMA"), row=1, col=1)
-    fig.add_trace(go.Scatter(x=df.index, y=df["SMA150"], line=dict(color="#818cf8", width=1.5), name="150D SMA"), row=1, col=1)
-    fig.add_trace(go.Scatter(x=df.index, y=df["SMA200"], line=dict(color="#f59e0b", width=1.6), name="200D SMA"), row=1, col=1)
+    fig.add_trace(go.Scatter(x=df.index, y=df["SMA50"], line=dict(color="#38bdf8", width=1.6), name="50D"), row=1, col=1)
+    fig.add_trace(go.Scatter(x=df.index, y=df["SMA150"], line=dict(color="#818cf8", width=1.4), name="150D"), row=1, col=1)
+    fig.add_trace(go.Scatter(x=df.index, y=df["SMA200"], line=dict(color="#f59e0b", width=1.6), name="200D"), row=1, col=1)
 
     # Pivot 突破區 (+1.5%) 與 SEPA 止蝕線
     fig.add_hrect(
@@ -487,53 +493,49 @@ def plot_vcp_candlestick(stock, company_name):
     )
     fig.add_hline(
         y=stock["stopLoss"], line_dash="dash", line_color="#f23645", line_width=1.4,
-        annotation_text=f"SEPA 止蝕 {cur}{stock['stopLoss']:.2f}", annotation_position="bottom left",
+        annotation_text=f"Stop {cur}{stock['stopLoss']:.2f}", annotation_position="bottom left",
         annotation_font_color="#fb7185", row=1, col=1
     )
 
-    # 繪製 T1 -> T2 -> T3 收縮波浪線
+    # 只顯示落喺當前可見日期內嘅 T1 -> T2 -> T3 收縮線
+    min_dt = df.index[0]
     for i, w in enumerate(stock["waves"], 1):
-        fig.add_trace(go.Scatter(
-            x=[w["peak_date"], w["trough_date"]],
-            y=[w["peak_price"], w["trough_price"]],
-            mode="lines+text",
-            line=dict(color="#fde047", width=2),
-            text=["", f"T{i}: -{w['depth_pct']}%"],
-            textposition="bottom center",
-            textfont=dict(color="#fde047", size=11),
-            showlegend=False,
-            hoverinfo="skip"
-        ), row=1, col=1)
+        if w["trough_date"] >= min_dt:
+            fig.add_trace(go.Scatter(
+                x=[max(w["peak_date"], min_dt), w["trough_date"]],
+                y=[w["peak_price"], w["trough_price"]],
+                mode="lines+text",
+                line=dict(color="#fde047", width=2),
+                text=["", f"T{i}: -{w['depth_pct']}%"],
+                textposition="bottom center",
+                textfont=dict(color="#fde047", size=11),
+                showlegend=False,
+                hoverinfo="skip"
+            ), row=1, col=1)
 
     # 成交量與 20D 均量線
     vol_colors = ["rgba(8,153,129,0.6)" if c >= o else "rgba(242,54,69,0.6)" for o, c in zip(df["Open"], df["Close"])]
-    fig.add_trace(go.Bar(x=df.index, y=df["Volume"], marker_color=vol_colors, name="Volume"), row=2, col=1)
-    fig.add_trace(go.Scatter(x=df.index, y=df["VOL20"], line=dict(color="#e2e8f0", width=1.2), name="20D Vol SMA"), row=2, col=1)
+    fig.add_trace(go.Bar(x=df.index, y=df["Volume"], marker_color=vol_colors, name="Vol"), row=2, col=1)
+    fig.add_trace(go.Scatter(x=df.index, y=df["VOL20"], line=dict(color="#e2e8f0", width=1.2), name="20D Vol"), row=2, col=1)
 
     fig.update_layout(
-        title=f"{stock['symbol']} {company_name} ｜ 真實日線 OHLCV（最新收市：{stock['lastDate']}）",
+        title=dict(text=f"{stock['symbol']} {company_name}（{stock['lastDate']}）", font=dict(size=15)),
         template="plotly_dark",
-        height=600,
+        height=490,
+        dragmode="pan",                     # 預設改為平移，唔會亂畫縮放框
         xaxis_rangeslider_visible=False,
-        hovermode="x unified",
-        margin=dict(l=12, r=18, t=48, b=16),
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1)
+        hovermode="x",                      # 手機單點觸控睇數值，唔會成塊遮住個畫面
+        margin=dict(l=8, r=8, t=46, b=10),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0, font=dict(size=11))
     )
+
     fig.update_xaxes(
         rangebreaks=[dict(bounds=["sat", "mon"])],
-        rangeselector=dict(
-            bgcolor="#1e293b", activecolor="#0284c7",
-            buttons=[
-                dict(count=1, label="1M", step="month", stepmode="backward"),
-                dict(count=3, label="3M", step="month", stepmode="backward"),
-                dict(count=6, label="6M", step="month", stepmode="backward"),
-                dict(step="all", label="1Y")
-            ]
-        ),
-        row=1, col=1
+        fixedrange=lock_touch
     )
-    fig.update_yaxes(title_text=f"股價 ({cur})", row=1, col=1)
-    fig.update_yaxes(title_text="成交量", row=2, col=1)
+    # 鎖定 Y 軸防誤觸，上下碌網頁會順暢好多
+    fig.update_yaxes(range=[y_min - y_pad, y_max + y_pad], fixedrange=True, side="right", row=1, col=1)
+    fig.update_yaxes(fixedrange=True, side="right", row=2, col=1)
     return fig
 
 
@@ -647,8 +649,24 @@ m4.metric("VCP 收縮", f"{stock['t1']}→{stock['t2']}→{stock['t3']}%")
 m5.metric("Pivot 買點", f"{c}{stock['pivot']:.2f}", f"上限 {c}{stock['maxBuy']:.2f}")
 m6.metric("SEPA 止蝕", f"{c}{stock['stopLoss']:.2f}", f"風險 {stock['riskPct']}%", delta_color="inverse")
 
-# Plotly 互動 K 線圖
-st.plotly_chart(plot_vcp_candlestick(stock, details["name"]), use_container_width=True)
+# 手機友善時間選擇列 + 防誤觸開關
+c_tf, c_lock = st.columns([3, 1.5])
+with c_tf:
+    tf_map = {"1M": 22, "3M": 65, "6M": 126, "1Y": 252}
+    tf_choice = st.radio("📅 圖表週期（自動縮放 Y 軸）", list(tf_map.keys()), index=1, horizontal=True)
+with c_lock:
+    lock_touch = st.checkbox("🔒 鎖定圖表（方便上下碌網頁）", value=False)
+
+plotly_cfg = {
+    "scrollZoom": True,
+    "displayModeBar": True,
+    "modeBarButtonsToRemove": ["lasso2d", "select2d", "zoomIn2d", "zoomOut2d", "autoScale2d"]
+}
+st.plotly_chart(
+    plot_vcp_candlestick(stock, details["name"], days_to_show=tf_map[tf_choice], lock_touch=lock_touch),
+    use_container_width=True,
+    config=plotly_cfg
+)
 
 # 公司背景 + 最近 ER
 col_bg, col_er = st.columns([1.25, 1])
