@@ -539,6 +539,8 @@ def plot_vcp_candlestick(stock, company_name, days_to_show=252, lock_touch=False
     fig.update_layout(
         title=dict(text=f"{stock['symbol']} {company_name}（{stock['lastDate']}）", font=dict(size=15)),
         template="plotly_dark",
+        paper_bgcolor="#0b1120",            # 新增：圖表外框深藍黑底色
+        plot_bgcolor="#0f172a",             # 新增：K 線畫布深色背景
         height=490,
         dragmode="pan",                     # 預設改為平移，唔會亂畫縮放框
         xaxis_rangeslider_visible=False,
